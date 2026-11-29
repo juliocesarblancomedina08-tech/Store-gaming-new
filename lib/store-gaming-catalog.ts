@@ -1,337 +1,337 @@
 
 import { ARENA_BREAKOUT } from "./games/arena-breakout";
-
-// ============================================================
-// STORE GAMING - CATÁLOGO COMERCIAL CENTRAL
-// TOP UP + GIFT CARDS
-// ============================================================
-
-export const CATALOG_CURRENCY = "USD";
-
-// ============================================================
-// TIPOS
-// ============================================================
-
-export type CatalogField = {
-  key: string;
-  label: string;
-  type?: string;
-  required?: boolean;
-};
+import { BLOOD_STRIKE } from "./games/blood-strike";
+import { CALL_OF_DUTY } from "./games/call-of-duty";
+import { DELTA_FORCE_CATEGORY_ID, DELTA_FORCE_OFFERS } from "./games/delta-force";
+import { FC_MOBILE_ID } from "./games/fc-mobile-id";
+import { FREE_FIRE_ID } from "./games/free-fire-id";
+import { FREE_FIRE_LATAM } from "./games/free-fire-latam";
+import { GENSHIN_IMPACT_GLOBAL } from "./games/genshin-impact-global";
+import { HONOR_OF_KINGS } from "./games/honor-of-kings";
+import { LEAGUE_OF_LEGENDS_ID } from "./games/league-of-legends-id";
+import { LORDS_MOBILE } from "./games/lords-mobile";
+import { MOBILE_LEGENDS_GLOBAL } from "./games/mobile-legends-global";
+import {
+  MOBILE_LEGENDS_CATEGORY_ID,
+  MOBILE_LEGENDS_GAME_NAME,
+  MOBILE_LEGENDS_OFFERS,
+  calculateMobileLegendsPrice,
+} from "./games/mobile-legends";
+import { SAUSAGE_MAN } from "./games/sausage-man";
 
 export type CatalogOffer = {
   id: string;
   name: string;
-  displayName?: string;
+  displayName: string;
   price: number;
-  currency: string;
+  currency: "USD";
   published: boolean;
 };
 
-export type TopUpProduct = {
+export type CatalogProduct = {
   id: string;
   name: string;
-  categoryId: string;
-  type: "topup";
-  image?: string;
-  note?: string;
-  fields: CatalogField[];
+  type: "topup" | "gift_card";
+  route: string;
+  region?: string;
+  dynamic: boolean;
+  published: boolean;
+  fields: {
+    key: string;
+    label: string;
+    type: string;
+    required: boolean;
+  }[];
   offers: CatalogOffer[];
 };
 
-export type GiftCardProduct = {
-  id: string;
-  name: string;
-  categoryId: string;
-  type: "gift_card";
-  region: string;
-  image?: string;
-  note?: string;
-  offers: CatalogOffer[];
+type RawOffer = {
+  id?: string;
+  name?: string;
+  displayName?: string;
+  display?: string;
+  price?: number;
 };
 
-// ============================================================
-// CATÁLOGO TOP UP
-// ============================================================
-
-export const TOPUP_CATALOG: TopUpProduct[] = [
-  {
-    id: "arena-breakout",
-    name: ARENA_BREAKOUT.name,
-    categoryId: ARENA_BREAKOUT.categoryId,
-    type: "topup",
-    image: ARENA_BREAKOUT.image,
-    note: ARENA_BREAKOUT.note,
-    fields: [ARENA_BREAKOUT.field],
-    offers: ARENA_BREAKOUT.offers.map((offer) => ({
+function normalizeOffers(offers: readonly any[]): CatalogOffer[] {
+  return offers
+    .filter(
+      (offer) =>
+        typeof offer.id === "string" &&
+        typeof offer.name === "string" &&
+        typeof offer.price === "number" &&
+        Number.isFinite(offer.price) &&
+        offer.price >= 0
+    )
+    .map((offer) => ({
       id: offer.id,
       name: offer.name,
-      displayName: offer.displayName,
-      price: offer.price,
-      currency: CATALOG_CURRENCY,
+      displayName:
+        offer.displayName || offer.display || offer.name,
+      price: Number(offer.price.toFixed(4)),
+      currency: "USD" as const,
       published: true,
-    })),
-  },
-];
-
-// ============================================================
-// CATÁLOGO GIFT CARDS
-// ============================================================
-
-export const GIFT_CARD_CATALOG: GiftCardProduct[] = [
-  {
-    id: "garena-free-fire-global",
-    name: "Garena Free Fire",
-    categoryId: "garena_free_fire_global",
-    type: "gift_card",
-    region: "GLOBAL",
-    image: "/images/gift-cards/gift-garena-free-fire-global.jpg",
-    offers: [
-      { id: "ff-global-1", name: "110 Diamantes", price: 1.00, currency: "USD", published: true },
-      { id: "ff-global-2", name: "231 Diamantes", price: 2.00, currency: "USD", published: true },
-      { id: "ff-global-5", name: "583 Diamantes", price: 5.00, currency: "USD", published: true },
-      { id: "ff-global-10", name: "1188 Diamantes", price: 10.00, currency: "USD", published: true },
-      { id: "ff-global-20", name: "2420 Diamantes", price: 20.00, currency: "USD", published: true },
-    ],
-  },
-  {
-    id: "roblox-global",
-    name: "Roblox",
-    categoryId: "roblox_global",
-    type: "gift_card",
-    region: "GLOBAL",
-    image: "/images/gift-cards/gift-roblox-global.jpg",
-    offers: [],
-  },
-  {
-    id: "roblox-ru",
-    name: "Roblox",
-    categoryId: "roblox_ru",
-    type: "gift_card",
-    region: "RUSIA",
-    image: "/images/gift-cards/gift-roblox-ru.jpg",
-    offers: [],
-  },
-  {
-    id: "roblox-eeuu",
-    name: "Roblox",
-    categoryId: "roblox_eeuu",
-    type: "gift_card",
-    region: "EE.UU",
-    image: "/images/gift-cards/gift-roblox-eeuu.jpg",
-    offers: [
-      { id: "1", name: "3 USD", price: 3.18, currency: "USD", published: true },
-      { id: "2", name: "4 USD", price: 4.19, currency: "USD", published: true },
-      { id: "3", name: "5 USD", price: 5.19, currency: "USD", published: true },
-      { id: "4", name: "10 USD", price: 10.29, currency: "USD", published: true },
-      { id: "5", name: "15 USD", price: 15.39, currency: "USD", published: true },
-      { id: "6", name: "20 USD", price: 20.49, currency: "USD", published: true },
-      { id: "7", name: "25 USD", price: 25.59, currency: "USD", published: true },
-      { id: "8", name: "30 USD", price: 30.69, currency: "USD", published: true },
-      { id: "9", name: "50 USD", price: 50.99, currency: "USD", published: true },
-      { id: "10", name: "75 USD", price: 76.49, currency: "USD", published: true },
-      { id: "11", name: "100 USD", price: 101.99, currency: "USD", published: true },
-      { id: "12", name: "200 USD", price: 203.99, currency: "USD", published: true },
-    ],
-  },
-  {
-    id: "roblox-id",
-    name: "Roblox",
-    categoryId: "roblox_id",
-    type: "gift_card",
-    region: "INDONESIA",
-    image: "/images/gift-cards/gift-roblox-id.jpg",
-    offers: [],
-  },
-  {
-    id: "arena-breakout",
-    name: "Arena Breakout",
-    categoryId: "arena_breakout",
-    type: "gift_card",
-    region: "GLOBAL",
-    image: "/images/gift-cards/gift-arena-breakout.jpg",
-    offers: [],
-  },
-  {
-    id: "fortnite-ae",
-    name: "Fortnite",
-    categoryId: "fortnite_ae",
-    type: "gift_card",
-    region: "EMIRATOS ÁRABES",
-    image: "/images/gift-cards/gift-fortnite-ae.jpg",
-    offers: [],
-  },
-  {
-    id: "fortnite-suiza",
-    name: "Fortnite",
-    categoryId: "fortnite_suiza",
-    type: "gift_card",
-    region: "SUIZA",
-    image: "/images/gift-cards/gift-fortnite-suiza.jpg",
-    offers: [],
-  },
-  {
-    id: "fortnite-eeuu",
-    name: "Fortnite",
-    categoryId: "fortnite_eeuu",
-    type: "gift_card",
-    region: "EE.UU",
-    image: "/images/gift-cards/gift-fortnite-eeuu.jpg",
-    offers: [],
-  },
-  {
-    id: "fortnite-de",
-    name: "Fortnite",
-    categoryId: "fortnite_de",
-    type: "gift_card",
-    region: "ALEMANIA",
-    image: "/images/gift-cards/gift-fortnite-de.jpg",
-    offers: [],
-  },
-  {
-    id: "fortnite-ue",
-    name: "Fortnite",
-    categoryId: "fortnite_ue",
-    type: "gift_card",
-    region: "EUROPA",
-    image: "/images/gift-cards/gift-fortnite-ue.jpg",
-    offers: [],
-  },
-  {
-    id: "google-play-eeuu",
-    name: "Google Play",
-    categoryId: "google_play_eeuu",
-    type: "gift_card",
-    region: "EE.UU",
-    image: "/images/gift-cards/gift-google-play-eeuu.jpg",
-    offers: [],
-  },
-  {
-    id: "google-play-brasil",
-    name: "Google Play",
-    categoryId: "google_play_brasil",
-    type: "gift_card",
-    region: "BRASIL",
-    image: "/images/gift-cards/gift-google-play-brasil.jpg",
-    offers: [],
-  },
-  {
-    id: "google-play-es",
-    name: "Google Play",
-    categoryId: "google_play_es",
-    type: "gift_card",
-    region: "ESPAÑA",
-    image: "/images/gift-cards/gift-google-play-es.jpg",
-    offers: [],
-  },
-  {
-    id: "google-play-ae",
-    name: "Google Play",
-    categoryId: "google_play_ae",
-    type: "gift_card",
-    region: "EMIRATOS ÁRABES",
-    image: "/images/gift-cards/gift-google-play-ae.jpg",
-    offers: [],
-  },
-  {
-    id: "google-play-id",
-    name: "Google Play",
-    categoryId: "google_play_id",
-    type: "gift_card",
-    region: "INDONESIA",
-    image: "/images/gift-cards/gift-google-play-id.jpg",
-    offers: [],
-  },
-  {
-    id: "league-of-legends-eeuu",
-    name: "League of Legends",
-    categoryId: "league_of_legends_eeuu",
-    type: "gift_card",
-    region: "EE.UU",
-    image: "/images/gift-cards/gift-league-of-legends-eeuu.jpg",
-    offers: [],
-  },
-  {
-    id: "league-of-legends-ru",
-    name: "League of Legends",
-    categoryId: "league_of_legends_ru",
-    type: "gift_card",
-    region: "RUSIA",
-    image: "/images/gift-cards/gift-league-of-legends-ru.jpg",
-    offers: [],
-  },
-  {
-    id: "razer-gold-eeuu",
-    name: "Razer Gold",
-    categoryId: "razer_gold_eeuu",
-    type: "gift_card",
-    region: "EE.UU",
-    image: "/images/gift-cards/gift-razer-gold-eeuu.jpg",
-    offers: [],
-  },
-  {
-    id: "razer-gold-global",
-    name: "Razer Gold",
-    categoryId: "razer_gold_global",
-    type: "gift_card",
-    region: "GLOBAL",
-    image: "/images/gift-cards/gift-razer-gold-global.jpg",
-    offers: [],
-  },
-  {
-    id: "razer-gold-id",
-    name: "Razer Gold",
-    categoryId: "razer_gold_id",
-    type: "gift_card",
-    region: "INDONESIA",
-    image: "/images/gift-cards/gift-razer-gold-id.jpg",
-    offers: [],
-  },
-  {
-    id: "razer-gold-mx",
-    name: "Razer Gold",
-    categoryId: "razer_gold_mx",
-    type: "gift_card",
-    region: "MÉXICO",
-    image: "/images/gift-cards/gift-razer-gold-mx.jpg",
-    offers: [],
-  },
-  {
-    id: "netflix-mx",
-    name: "Netflix",
-    categoryId: "netflix_mx",
-    type: "gift_card",
-    region: "MÉXICO",
-    image: "/images/gift-cards/gift-netflix-mx.jpg",
-    offers: [],
-  },
-  {
-    id: "netflix-eeuu",
-    name: "Netflix",
-    categoryId: "netflix_eeuu",
-    type: "gift_card",
-    region: "EE.UU",
-    image: "/images/gift-cards/gift-netflix-eeuu.jpg",
-    offers: [],
-  },
-];
-
-// ============================================================
-// FUNCIONES DE CONSULTA
-// ============================================================
-
-export function getTopUpCatalog() {
-  return TOPUP_CATALOG;
+    }));
 }
 
-export function getGiftCardCatalog() {
-  return GIFT_CARD_CATALOG;
+function field(
+  key = "player_id",
+  label = "Player ID"
+) {
+  return [{
+    key,
+    label,
+    type: "text",
+    required: true,
+  }];
 }
 
-export function getAllCatalog() {
+function topup(
+  id: string,
+  name: string,
+  route: string,
+  offers: readonly any[],
+  fields = field()
+): CatalogProduct {
   return {
-    currency: CATALOG_CURRENCY,
-    topups: TOPUP_CATALOG,
-    gift_cards: GIFT_CARD_CATALOG,
+    id,
+    name,
+    type: "topup",
+    route,
+    dynamic: false,
+    published: true,
+    fields,
+    offers: normalizeOffers(offers),
+  };
+}
+
+function giftCard(
+  id: string,
+  name: string,
+  route: string,
+  region: string,
+  offers: CatalogOffer[] = [],
+  dynamic = true
+): CatalogProduct {
+  return {
+    id,
+    name,
+    type: "gift_card",
+    route,
+    region,
+    dynamic,
+    published: true,
+    fields: [],
+    offers,
+  };
+}
+
+const twoPlayerFields = [
+  {
+    key: "id_jugador",
+    label: "ID de jugador",
+    type: "text",
+    required: true,
+  },
+  {
+    key: "id_servidor",
+    label: "ID de servidor",
+    type: "text",
+    required: true,
+  },
+];
+
+/* =====================================================
+   TOP UP
+===================================================== */
+
+export const TOPUP_CATALOG: CatalogProduct[] = [
+  topup(
+    "arena-breakout",
+    "Arena Breakout",
+    "/games/arena-breakout",
+    ARENA_BREAKOUT.offers
+  ),
+
+  topup(
+    "blood-strike",
+    "Blood Strike",
+    "/games/blood-strike",
+    BLOOD_STRIKE.offers
+  ),
+
+  topup(
+    "call-of-duty-mobile-us",
+    "Call of Duty Mobile - Activision (EE. UU.)",
+    "/games/call-of-duty",
+    CALL_OF_DUTY.offers,
+    field("user_id", "ID de usuario")
+  ),
+
+  topup(
+    DELTA_FORCE_CATEGORY_ID,
+    "Delta Force",
+    "/games/delta-force",
+    DELTA_FORCE_OFFERS
+  ),
+
+  topup(
+    "fc-mobile-id",
+    "FC Mobile ID",
+    "/games/fc-mobile-id",
+    FC_MOBILE_ID.offers
+  ),
+
+  topup(
+    "free-fire-id",
+    "Free Fire ID",
+    "/games/free-fire-id",
+    FREE_FIRE_ID.offers
+  ),
+
+  topup(
+    "free-fire-latam",
+    "Free Fire LATAM",
+    "/games/free-fire-latam",
+    FREE_FIRE_LATAM.offers
+  ),
+
+  topup(
+    "genshin-impact-global",
+    "Genshin Impact Global",
+    "/games/genshin-impact-global",
+    GENSHIN_IMPACT_GLOBAL.offers,
+    field("uid", "UID")
+  ),
+
+  topup(
+    "honor-of-kings",
+    "Honor of Kings",
+    "/games/honor-of-kings",
+    HONOR_OF_KINGS.offers
+  ),
+
+  topup(
+    "league-of-legends-id",
+    "League of Legends ID",
+    "/games/league-of-legends-id",
+    LEAGUE_OF_LEGENDS_ID.offers
+  ),
+
+  topup(
+    "lords-mobile",
+    "Lords Mobile",
+    "/games/lords-mobile",
+    LORDS_MOBILE.offers
+  ),
+
+  topup(
+    "mobile-legends-global",
+    "Mobile Legends Global",
+    "/games/mobile-legends-global",
+    MOBILE_LEGENDS_GLOBAL.offers,
+    twoPlayerFields
+  ),
+
+  topup(
+    MOBILE_LEGENDS_CATEGORY_ID,
+    MOBILE_LEGENDS_GAME_NAME,
+    "/games/mobile-legends",
+    MOBILE_LEGENDS_OFFERS.map((offer) => ({
+      id: offer.id,
+      name: offer.name,
+      displayName: offer.name,
+      price: calculateMobileLegendsPrice(
+        offer.supplierPrice,
+        false
+      ),
+    })),
+    twoPlayerFields
+  ),
+
+  topup(
+    "sausage-man",
+    "Sausage Man",
+    "/games/sausage-man",
+    SAUSAGE_MAN.offers,
+    field("character_id", "Character ID")
+  ),
+];
+
+/* =====================================================
+   GIFT CARDS
+===================================================== */
+
+const freeFireGlobalOffers: CatalogOffer[] = [
+  { id: "ff-global-1", name: "110 Diamantes", displayName: "110 Diamantes", price: 1.00, currency: "USD", published: true },
+  { id: "ff-global-2", name: "231 Diamantes", displayName: "231 Diamantes", price: 2.00, currency: "USD", published: true },
+  { id: "ff-global-5", name: "583 Diamantes", displayName: "583 Diamantes", price: 5.00, currency: "USD", published: true },
+  { id: "ff-global-10", name: "1188 Diamantes", displayName: "1188 Diamantes", price: 10.00, currency: "USD", published: true },
+  { id: "ff-global-20", name: "2420 Diamantes", displayName: "2420 Diamantes", price: 20.00, currency: "USD", published: true },
+];
+
+const robloxUsaOffers: CatalogOffer[] = [
+  { id: "roblox-us-1", name: "3 USD", displayName: "3 USD", price: 3.18, currency: "USD", published: true },
+  { id: "roblox-us-2", name: "4 USD", displayName: "4 USD", price: 4.19, currency: "USD", published: true },
+  { id: "roblox-us-3", name: "5 USD", displayName: "5 USD", price: 5.19, currency: "USD", published: true },
+  { id: "roblox-us-4", name: "10 USD", displayName: "10 USD", price: 10.29, currency: "USD", published: true },
+  { id: "roblox-us-5", name: "15 USD", displayName: "15 USD", price: 15.39, currency: "USD", published: true },
+  { id: "roblox-us-6", name: "20 USD", displayName: "20 USD", price: 20.49, currency: "USD", published: true },
+  { id: "roblox-us-7", name: "25 USD", displayName: "25 USD", price: 25.59, currency: "USD", published: true },
+  { id: "roblox-us-8", name: "30 USD", displayName: "30 USD", price: 30.69, currency: "USD", published: true },
+  { id: "roblox-us-9", name: "50 USD", displayName: "50 USD", price: 50.99, currency: "USD", published: true },
+  { id: "roblox-us-10", name: "75 USD", displayName: "75 USD", price: 76.49, currency: "USD", published: true },
+  { id: "roblox-us-11", name: "100 USD", displayName: "100 USD", price: 101.99, currency: "USD", published: true },
+  { id: "roblox-us-12", name: "200 USD", displayName: "200 USD", price: 203.99, currency: "USD", published: true },
+];
+
+export const GIFT_CARD_CATALOG: CatalogProduct[] = [
+  giftCard("garena-free-fire-global", "Garena Free Fire Global", "/gift-cards/garena-free-fire-global", "GLOBAL", freeFireGlobalOffers, false),
+  giftCard("roblox-global", "Roblox Global", "/gift-cards/roblox-global", "GLOBAL"),
+  giftCard("roblox-ru", "Roblox RU", "/gift-cards/roblox-ru", "RUSIA"),
+  giftCard("roblox-eeuu", "Roblox EE. UU.", "/gift-cards/roblox-eeuu", "EE.UU", robloxUsaOffers, false),
+  giftCard("roblox-id", "Roblox ID", "/gift-cards/roblox-id", "INDONESIA"),
+  giftCard("arena-breakout", "Arena Breakout", "/gift-cards/arena-breakout", "GLOBAL"),
+  giftCard("fortnite-ae", "Fortnite AE", "/gift-cards/fortnite-ae", "EMIRATOS ÁRABES"),
+  giftCard("fortnite-suiza", "Fortnite Suiza", "/gift-cards/fortnite-suiza", "SUIZA"),
+  giftCard("fortnite-eeuu", "Fortnite EE. UU.", "/gift-cards/fortnite-eeuu", "EE.UU"),
+  giftCard("fortnite-de", "Fortnite Alemania", "/gift-cards/fortnite-de", "ALEMANIA"),
+  giftCard("fortnite-ue", "Fortnite Europa", "/gift-cards/fortnite-ue", "EUROPA"),
+  giftCard("google-play-eeuu", "Google Play EE. UU.", "/gift-cards/google-play-eeuu", "EE.UU"),
+  giftCard("google-play-brasil", "Google Play Brasil", "/gift-cards/google-play-brasil", "BRASIL"),
+  giftCard("google-play-es", "Google Play España", "/gift-cards/google-play-es", "ESPAÑA"),
+  giftCard("google-play-ae", "Google Play AE", "/gift-cards/google-play-ae", "EMIRATOS ÁRABES"),
+  giftCard("google-play-id", "Google Play Indonesia", "/gift-cards/google-play-id", "INDONESIA"),
+  giftCard("league-of-legends-eeuu", "League of Legends EE. UU.", "/gift-cards/league-of-legends-eeuu", "EE.UU"),
+  giftCard("league-of-legends-ru", "League of Legends Rusia", "/gift-cards/league-of-legends-ru", "RUSIA"),
+  giftCard("razer-gold-eeuu", "Razer Gold EE. UU.", "/gift-cards/razer-gold-eeuu", "EE.UU"),
+  giftCard("razer-gold-global", "Razer Gold Global", "/gift-cards/razer-gold-global", "GLOBAL"),
+  giftCard("razer-gold-id", "Razer Gold Indonesia", "/gift-cards/razer-gold-id", "INDONESIA"),
+  giftCard("razer-gold-mx", "Razer Gold México", "/gift-cards/razer-gold-mx", "MÉXICO"),
+  giftCard("netflix-mx", "Netflix México", "/gift-cards/netflix-mx", "MÉXICO"),
+  giftCard("netflix-eeuu", "Netflix EE. UU.", "/gift-cards/netflix-eeuu", "EE.UU"),
+];
+
+export const STORE_GAMING_CATALOG = {
+  currency: "USD" as const,
+  topups: TOPUP_CATALOG,
+  giftCards: GIFT_CARD_CATALOG,
+};
+
+export function getPublishedCatalog() {
+  return {
+    currency: "USD" as const,
+    topups: TOPUP_CATALOG
+      .filter((product) => product.published)
+      .map((product) => ({
+        ...product,
+        offers: product.offers.filter((offer) => offer.published),
+      })),
+    giftCards: GIFT_CARD_CATALOG
+      .filter((product) => product.published)
+      .map((product) => ({
+        ...product,
+        offers: product.offers.filter((offer) => offer.published),
+      })),
   };
 }
