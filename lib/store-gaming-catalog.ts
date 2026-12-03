@@ -45,14 +45,6 @@ export type CatalogProduct = {
   offers: CatalogOffer[];
 };
 
-type RawOffer = {
-  id?: string;
-  name?: string;
-  displayName?: string;
-  display?: string;
-  price?: number;
-};
-
 function normalizeOffers(offers: readonly any[]): CatalogOffer[] {
   return offers
     .filter(
@@ -91,14 +83,15 @@ function topup(
   name: string,
   route: string,
   offers: readonly any[],
-  fields = field()
+  fields = field(),
+  dynamic = false
 ): CatalogProduct {
   return {
     id,
     name,
     type: "topup",
     route,
-    dynamic: false,
+    dynamic,
     published: true,
     fields,
     offers: normalizeOffers(offers),
@@ -137,6 +130,21 @@ const twoPlayerFields = [
     key: "id_servidor",
     label: "ID de servidor",
     type: "text",
+    required: true,
+  },
+];
+
+const genshinFields = [
+  {
+    key: "player_id",
+    label: "Player ID",
+    type: "text",
+    required: true,
+  },
+  {
+    key: "server",
+    label: "Servidor",
+    type: "select",
     required: true,
   },
 ];
@@ -197,11 +205,12 @@ export const TOPUP_CATALOG: CatalogProduct[] = [
   ),
 
   topup(
-    "genshin-impact-global",
-    "Genshin Impact Global",
+    GENSHIN_IMPACT_GLOBAL.categoryId,
+    GENSHIN_IMPACT_GLOBAL.game,
     "/games/genshin-impact-global",
-    GENSHIN_IMPACT_GLOBAL.offers,
-    field("uid", "UID")
+    [],
+    genshinFields,
+    true
   ),
 
   topup(
