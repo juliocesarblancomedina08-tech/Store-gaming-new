@@ -24,6 +24,7 @@ export type CatalogOffer = {
   name: string;
   displayName: string;
   price: number;
+  vipPrice?: number;
   currency: "USD";
   published: boolean;
 };
@@ -55,15 +56,29 @@ function normalizeOffers(offers: readonly any[]): CatalogOffer[] {
         Number.isFinite(offer.price) &&
         offer.price >= 0
     )
-    .map((offer) => ({
-      id: offer.id,
-      name: offer.name,
-      displayName:
-        offer.displayName || offer.display || offer.name,
-      price: Number(offer.price.toFixed(4)),
-      currency: "USD" as const,
-      published: true,
-    }));
+    .map((offer) => {
+      const normalized: CatalogOffer = {
+        id: offer.id,
+        name: offer.name,
+        displayName:
+          offer.displayName || offer.display || offer.name,
+        price: Number(offer.price.toFixed(4)),
+        currency: "USD",
+        published: true,
+      };
+
+      if (
+        typeof offer.vipPrice === "number" &&
+        Number.isFinite(offer.vipPrice) &&
+        offer.vipPrice >= 0
+      ) {
+        normalized.vipPrice = Number(
+          offer.vipPrice.toFixed(4)
+        );
+      }
+
+      return normalized;
+    });
 }
 
 function field(
@@ -253,6 +268,10 @@ export const TOPUP_CATALOG: CatalogProduct[] = [
       price: calculateMobileLegendsPrice(
         offer.supplierPrice,
         false
+      ),
+      vipPrice: calculateMobileLegendsPrice(
+        offer.supplierPrice,
+        true
       ),
     })),
     twoPlayerFields
