@@ -22,7 +22,9 @@ const FAZER_API_BASE = (
 
 const CATEGORY_ID = "free_fire_latam";
 const GAME_NAME = "Free Fire LATAM";
-const VIP_MARKUP = 0.08;
+
+const NORMAL_MARKUP = 0.05;
+const VIP_MARKUP = 0.01;
 
 const FAZER_ORIGIN = "https://reseller.fazercards.com";
 const FAZER_REFERER = "https://reseller.fazercards.com/";
@@ -44,7 +46,7 @@ const supabaseAdmin = createClient(
 
 // ============================================================
 // OFERTAS FREE FIRE LATAM
-// PRECIOS ORIGINALES CONSERVADOS
+// LOS PRECIOS SE CALCULAN CON EL PRECIO DEL PROVEEDOR
 // ============================================================
 
 const FREE_FIRE_OFFERS = [
@@ -210,10 +212,10 @@ function getSupplierOrderId(data: any): string | null {
 function getSupplierStatus(data: any): string {
   return String(
     data?.status ??
-      data?.order?.status ??
-      data?.data?.status ??
-      data?.data?.order?.status ??
-      ""
+    data?.order?.status ??
+    data?.data?.status ??
+    data?.data?.order?.status ??
+    ""
   )
     .trim()
     .toLowerCase();
@@ -324,8 +326,8 @@ async function reserveBalance(orderId: string) {
   if (!data || data.ok !== true) {
     throw new Error(
       data?.error ||
-        data?.message ||
-        "No se pudo reservar el saldo."
+      data?.message ||
+      "No se pudo reservar el saldo."
     );
   }
 
@@ -353,8 +355,8 @@ async function refundBalance(orderId: string) {
   if (!data || data.ok !== true) {
     throw new Error(
       data?.error ||
-        data?.message ||
-        "No se pudo devolver el saldo."
+      data?.message ||
+      "No se pudo devolver el saldo."
     );
   }
 
@@ -382,8 +384,8 @@ async function completeOrder(orderId: string) {
   if (!data || data.ok !== true) {
     throw new Error(
       data?.error ||
-        data?.message ||
-        "No se pudo completar la orden."
+      data?.message ||
+      "No se pudo completar la orden."
     );
   }
 
@@ -481,7 +483,10 @@ export async function POST(request: NextRequest) {
     const user = await getAuthenticatedUser(request);
 
     if (!user) {
-      return jsonError("Sesión inválida o expirada.", 401);
+      return jsonError(
+        "Sesión inválida o expirada.",
+        401
+      );
     }
 
     // --------------------------------------------------------
@@ -563,12 +568,14 @@ export async function POST(request: NextRequest) {
     // 5. COMPROBAR IDEMPOTENCIA
     // --------------------------------------------------------
 
-    const { data: existingOrder, error: existingError } =
-      await supabaseAdmin
-        .from("topup_orders")
-        .select("*")
-        .eq("idempotency_key", idempotencyKey)
-        .maybeSingle();
+    const {
+      data: existingOrder,
+      error: existingError,
+    } = await supabaseAdmin
+      .from("topup_orders")
+      .select("*")
+      .eq("idempotency_key", idempotencyKey)
+      .maybeSingle();
 
     if (existingError) {
       console.error(
@@ -592,15 +599,17 @@ export async function POST(request: NextRequest) {
     }
 
     // --------------------------------------------------------
-    // 6. COMPROBAR VIP
+    // 6. COMPROBAR VIP COMPRADO
     // --------------------------------------------------------
 
-    const { data: profile, error: profileError } =
-      await supabaseAdmin
-        .from("profiles")
-        .select("vip_expires_at")
-        .eq("id", user.id)
-        .maybeSingle();
+    const {
+      data: profile,
+      error: profileError,
+    } = await supabaseAdmin
+      .from("profiles")
+      .select("vip_source, vip_expires_at")
+      .eq("id", user.id)
+      .maybeSingle();
 
     if (profileError) {
       console.error(
@@ -619,22 +628,27 @@ export async function POST(request: NextRequest) {
       : 0;
 
     const vipActive =
+      profile?.vip_source === "purchase" &&
       Number.isFinite(expiration) &&
       expiration > Date.now();
 
     // --------------------------------------------------------
     // 7. CALCULAR PRECIOS
+    // NORMAL: PROVEEDOR + 0.05
+    // VIP: PROVEEDOR + 0.01
     // --------------------------------------------------------
 
     const supplierPrice = Number(
       offer.supplierPrice
     );
 
-    const retailPrice = vipActive
-      ? Number(
-          (supplierPrice + VIP_MARKUP).toFixed(4)
-        )
-      : Number(offer.price);
+    const markup = vipActive
+      ? VIP_MARKUP
+      : NORMAL_MARKUP;
+
+    const retailPrice = Number(
+      (supplierPrice + markup).toFixed(4)
+    );
 
     if (
       !Number.isFinite(supplierPrice) ||
@@ -660,44 +674,46 @@ export async function POST(request: NextRequest) {
       user.email ??
       "Cliente";
 
-    const { data: insertedOrder, error: insertError } =
-      await supabaseAdmin
-        .from("topup_orders")
-        .insert({
-          user_id: user.id,
-          username,
-          email: user.email ?? null,
+    const {
+      data: insertedOrder,
+      error: insertError,
+    } = await supabaseAdmin
+      .from("topup_orders")
+      .insert({
+        user_id: user.id,
+        username,
+        email: user.email ?? null,
 
-          game: GAME_NAME,
-          category_id: CATEGORY_ID,
+        game: GAME_NAME,
+        category_id: CATEGORY_ID,
 
-          offer_id: offer.id,
-          offer_name: offer.name,
+        offer_id: offer.id,
+        offer_name: offer.name,
 
+        player_id: playerId,
+
+        retail_price: retailPrice,
+        supplier_price: supplierPrice,
+        currency: "USD",
+
+        status: "RESERVED",
+
+        supplier_order_id: null,
+        idempotency_key: idempotencyKey,
+
+        supplier_fields: {
           player_id: playerId,
+          supplier_offer_id: offer.supplierOfferId,
+          vip_active: vipActive,
+        },
 
-          retail_price: retailPrice,
-          supplier_price: supplierPrice,
-          currency: "USD",
+        supplier_response: null,
 
-          status: "RESERVED",
-
-          supplier_order_id: null,
-          idempotency_key: idempotencyKey,
-
-          supplier_fields: {
-            player_id: playerId,
-            supplier_offer_id: offer.supplierOfferId,
-            vip_active: vipActive,
-          },
-
-          supplier_response: null,
-
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .select("id")
-        .single();
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .select("id")
+      .single();
 
     if (insertError || !insertedOrder) {
       console.error(
@@ -992,12 +1008,14 @@ export async function POST(request: NextRequest) {
 
     // Verificar que el ID quedó guardado.
 
-    const { data: savedOrder, error: verifyError } =
-      await supabaseAdmin
-        .from("topup_orders")
-        .select("supplier_order_id")
-        .eq("id", internalOrderId)
-        .maybeSingle();
+    const {
+      data: savedOrder,
+      error: verifyError,
+    } = await supabaseAdmin
+      .from("topup_orders")
+      .select("supplier_order_id")
+      .eq("id", internalOrderId)
+      .maybeSingle();
 
     if (
       verifyError ||
@@ -1017,14 +1035,16 @@ export async function POST(request: NextRequest) {
     if (isSuccessfulSupplierStatus(supplierStatus)) {
       await completeOrder(internalOrderId);
 
-      const { data: completedOrder, error: completeVerifyError } =
-        await supabaseAdmin
-          .from("topup_orders")
-          .select(
-            "status, supplier_order_id, refunded_at"
-          )
-          .eq("id", internalOrderId)
-          .maybeSingle();
+      const {
+        data: completedOrder,
+        error: completeVerifyError,
+      } = await supabaseAdmin
+        .from("topup_orders")
+        .select(
+          "status, supplier_order_id, refunded_at"
+        )
+        .eq("id", internalOrderId)
+        .maybeSingle();
 
       if (
         completeVerifyError ||
@@ -1103,6 +1123,7 @@ export async function POST(request: NextRequest) {
           !supplierResponseReceived
         ) {
           // Resultado incierto: no reembolsar ni reenviar.
+
           await updateOrder(internalOrderId, {
             status: "SUPPLIER_PENDING",
             supplier_response: {
@@ -1113,6 +1134,7 @@ export async function POST(request: NextRequest) {
           });
         } else if (supplierResponseReceived) {
           // El proveedor respondió: conservar evidencia.
+
           await updateOrder(internalOrderId, {
             status: "SUPPLIER_PENDING",
             supplier_response: {
@@ -1124,6 +1146,7 @@ export async function POST(request: NextRequest) {
           });
         } else if (balanceReserved) {
           // Todavía no se inició la solicitud al proveedor.
+
           await refundBalance(internalOrderId);
         } else {
           await updateOrder(internalOrderId, {
