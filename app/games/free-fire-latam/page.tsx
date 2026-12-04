@@ -10,8 +10,6 @@ import {
   type FreeFireLatamOffer,
 } from "../../../lib/games/free-fire-latam";
 
-const VIP_MARKUP = 0.08;
-
 export default function FreeFireLatamPage() {
   const router = useRouter();
 
@@ -79,15 +77,9 @@ export default function FreeFireLatamPage() {
     };
   }, []);
 
-  // Calcular el precio correspondiente.
+  // Utilizar los precios definidos en el archivo de ofertas.
   function getOfferPrice(offer: FreeFireLatamOffer) {
-    if (!vipActive) {
-      return offer.price;
-    }
-
-    return Number(
-      (offer.supplierPrice + VIP_MARKUP).toFixed(4)
-    );
+    return vipActive ? offer.vipPrice : offer.price;
   }
 
   function formatOfferPrice(offer: FreeFireLatamOffer) {
@@ -129,9 +121,7 @@ export default function FreeFireLatamPage() {
 
       const cleanPlayerId = playerId.trim().replace(/\s+/g, "");
 
-      // ------------------------------------------------------
       // VALIDACIÓN DEL ID DE FREE FIRE
-      // ------------------------------------------------------
 
       if (!cleanPlayerId) {
         setError("Ponga el ID de su cuenta.");
@@ -151,7 +141,6 @@ export default function FreeFireLatamPage() {
         return;
       }
 
-      // RECHAZAR IDs COMO 000000
       if (/^0+$/.test(cleanPlayerId)) {
         setError(
           "El ID no puede estar compuesto únicamente por ceros. Introduce tu ID real de Free Fire."
@@ -159,15 +148,11 @@ export default function FreeFireLatamPage() {
         return;
       }
 
-      // ------------------------------------------------------
       // CREAR CLAVE DE IDEMPOTENCIA
-      // ------------------------------------------------------
 
       const idempotencyKey = crypto.randomUUID();
 
-      // ------------------------------------------------------
       // ENVIAR PEDIDO A LA API
-      // ------------------------------------------------------
 
       const response = await fetch("/api/topups/free-fire", {
         method: "POST",
