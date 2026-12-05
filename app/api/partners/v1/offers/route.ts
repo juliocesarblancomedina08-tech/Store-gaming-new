@@ -13,51 +13,101 @@ const NO_CACHE_HEADERS = {
   Pragma: "no-cache",
 };
 
-const ROBLOX_GLOBAL_MARGIN = 0.25;
+type PartnerAuthResult =
+  | {
+      authorized: true;
+      userId: string;
+    }
+  | {
+      authorized: false;
+      reason: "INVALID_KEY" | "VIP_REQUIRED";
+    };
 
-type SupplierOffer = {
-  card_id?: unknown;
-  name?: unknown;
-  price_usd?: unknown;
-  stock?: unknown;
-};
-
-type SupplierResponse = {
-  ok?: unknown;
-  category_id?: unknown;
-  offers?: unknown;
-};
-
-async function authenticatePartner(request: NextRequest) {
+async function authenticatePartner(
+  request: NextRequest
+): Promise<PartnerAuthResult> {
   const authorization = request.headers.get("authorization");
 
   if (!authorization?.startsWith("Bearer ")) {
-    return false;
+    return {
+      authorized: false,
+      reason: "INVALID_KEY",
+    };
   }
 
   const apiKey = authorization.slice("Bearer ".length).trim();
 
   if (!apiKey || apiKey.length > 256) {
-    return false;
+    return {
+      authorized: false,
+      reason: "INVALID_KEY",
+    };
   }
 
   const apiKeyHash = createHash("sha256")
     .update(apiKey)
     .digest("hex");
 
-  const { data, error } = await supabaseAdmin
-    .from("api_partners")
-    .select("id")
-    .eq("api_key_hash", apiKeyHash)
-    .eq("active", true)
-    .maybeSingle();
+  const { data: partner, error: partnerError } =
+    await supabaseAdmin
+      .from("api_partners")
+      .select("id,user_id")
+      .eq("api_key_hash", apiKeyHash)
+      .eq("active", true)
+      .maybeSingle();
 
-  if (error) {
-    console.error("Error autenticando socio API:", error.code);
+  if (partnerError) {
+    console.error(
+      "[PARTNER API] Error validando API key:",
+      partnerError.code
+    );
+
     throw new Error("No se pudo validar la clave API.");
   }
 
-  return Boolean(data?.id);
+  if (!partner?.id || !partner.user_id) {
+    return {
+      authorized: false,
+      reason: "INVALID_KEY",
+    };
+  }
+
+  const { data: profile, error: profileError } =
+    await supabaseAdmin
+      .from("profiles")
+      .select("id,vip_source,vip_expires_at")
+      .eq("id", partner.user_id)
+      .maybeSingle();
+
+  if (profileError) {
+    console.error(
+      "[PARTNER API] Error consultando VIP:",
+      profileError.code
+    );
+
+    throw new Error("No se pudo verificar la membresía VIP.");
+  }
+
+  const expiration = profile?.vip_expires_at
+    ? new Date(profile.vip_expires_at).getTime()
+    : 0;
+
+  const vipIsActive =
+    profile?.vip_source === "purchase" &&
+    Number.isFinite(expiration) &&
+    expiration > Date.now();
+
+  if (!vipIsActive) {
+    return {
+      authorized: false,
+      reason: "VIP_REQUIRED",
+    };
+  }
+
+  return {
+    authorized: true,
+    userId: partner.user_id,
+  };
 }
 
 function normalizeProduct(
@@ -80,121 +130,48 @@ function normalizeProduct(
       type: field.type,
       required: field.required,
     })),
+
+    // Solo se publican ofertas que tengan un precio VIP configurado.
+    // Nunca se utiliza el precio normal como sustituto.
     offers: product.offers
-      .filter((offer) => offer.published)
+      .filter(
+        (offer) =>
+          offer.published &&
+          typeof offer.vipPrice === "number" &&
+          Number.isFinite(offer.vipPrice) &&
+          offer.vipPrice >= 0
+      )
       .map((offer) => ({
         id: offer.id,
         name: offer.name,
         displayName: offer.displayName,
-        price: Number(offer.price.toFixed(4)),
+        price: Number(offer.vipPrice!.toFixed(4)),
         currency: "USD",
         published: true,
+        priceType: "vip",
       })),
   };
 }
 
-async function getRobloxGlobalOffers() {
-  const baseUrl = (
-    process.env.FAZERCARDS_API_URL ||
-    "https://api.fzr.cards/api/v2"
-  ).replace(/\/+$/, "");
-
-  const apiKey = process.env.FAZERCARDS_API_KEY;
-
-  if (!apiKey) {
-    console.error(
-      "[PARTNER API] Falta FAZERCARDS_API_KEY."
-    );
-
-    return null;
-  }
-
-  try {
-    const response = await fetch(
-      `${baseUrl}/giftcards/cards?category_id=roblox_global`,
-      {
-        method: "GET",
-        headers: {
-          "X-API-Key": apiKey,
-          Accept: "application/json",
-          "User-Agent": "STORE-GAMING/1.0",
-        },
-        cache: "no-store",
-        signal: AbortSignal.timeout(15000),
-      }
-    );
-
-    if (!response.ok) {
-      console.error(
-        "[PARTNER API] FazerCards respondió:",
-        response.status
-      );
-
-      return null;
-    }
-
-    const data = (await response.json()) as SupplierResponse;
-
-    if (
-      data.ok !== true ||
-      !Array.isArray(data.offers)
-    ) {
-      console.error(
-        "[PARTNER API] Respuesta de Roblox Global inválida."
-      );
-
-      return null;
-    }
-
-    return data.offers
-      .filter((item): item is SupplierOffer => {
-        if (typeof item !== "object" || item === null) {
-          return false;
-        }
-
-        const offer = item as SupplierOffer;
-        const supplierPrice = Number(offer.price_usd);
-
-        return (
-          typeof offer.card_id === "string" &&
-          typeof offer.name === "string" &&
-          Number.isFinite(supplierPrice) &&
-          supplierPrice >= 0
-        );
-      })
-      .map((item) => {
-        const supplierPrice = Number(item.price_usd);
-        const retailPrice =
-          supplierPrice + ROBLOX_GLOBAL_MARGIN;
-
-        // El identificador público es propio de STORE GAMING.
-        // No se devuelve directamente el identificador del proveedor.
-        const publicId = `roblox-global-${item.card_id}`;
-
-        return {
-          id: publicId,
-          name: item.name as string,
-          displayName: item.name as string,
-          price: Number(retailPrice.toFixed(4)),
-          currency: "USD" as const,
-          published: true,
-        };
-      });
-  } catch (error) {
-    console.error(
-      "[PARTNER API] No se pudieron cargar las ofertas de Roblox Global:",
-      error instanceof Error ? error.message : error
-    );
-
-    return null;
-  }
-}
-
 export async function GET(request: NextRequest) {
   try {
-    const authorized = await authenticatePartner(request);
+    const authentication = await authenticatePartner(request);
 
-    if (!authorized) {
+    if (!authentication.authorized) {
+      if (authentication.reason === "VIP_REQUIRED") {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Necesitas una membresía VIP comprada y vigente para utilizar STORE GAMING Partner API.",
+            code: "VIP_REQUIRED",
+          },
+          {
+            status: 403,
+            headers: NO_CACHE_HEADERS,
+          }
+        );
+      }
+
       return NextResponse.json(
         {
           success: false,
@@ -224,31 +201,6 @@ export async function GET(request: NextRequest) {
 
     let topups = catalog.topups.map(normalizeProduct);
     let giftCards = catalog.giftCards.map(normalizeProduct);
-
-    let robloxOffersLoaded = false;
-
-    const shouldLoadRoblox =
-      !serviceFilter || serviceFilter === "roblox-global";
-
-    if (shouldLoadRoblox) {
-      const robloxOffers = await getRobloxGlobalOffers();
-
-      if (robloxOffers !== null) {
-        giftCards = giftCards.map((product) => {
-          if (product.id !== "roblox-global") {
-            return product;
-          }
-
-          robloxOffersLoaded = true;
-
-          return {
-            ...product,
-            dynamic: true,
-            offers: robloxOffers,
-          };
-        });
-      }
-    }
 
     let services = [...topups, ...giftCards];
 
@@ -290,6 +242,16 @@ export async function GET(request: NextRequest) {
         version: "v1",
         currency: "USD",
 
+        membership: {
+          required: "VIP",
+          verified: true,
+        },
+
+        pricing: {
+          type: "vip",
+          currency: "USD",
+        },
+
         count: services.length,
 
         counts: {
@@ -304,14 +266,14 @@ export async function GET(request: NextRequest) {
 
         dynamicSources: {
           robloxGlobal: {
-            loaded: robloxOffersLoaded,
-            margin: ROBLOX_GLOBAL_MARGIN,
+            loaded: false,
+            reason: "VIP_PRICE_NOT_CONFIGURED",
             currency: "USD",
           },
         },
 
         notice:
-          "Catálogo comercial de STORE GAMING. Los precios dinámicos se calculan con los márgenes comerciales configurados. La disponibilidad final se confirma al procesar cada compra.",
+          "Catálogo comercial de STORE GAMING para socios VIP. Todos los precios publicados son precios VIP configurados. Las ofertas sin precio VIP no se muestran. La disponibilidad final se confirma al procesar cada compra.",
       },
       {
         status: 200,
@@ -320,14 +282,15 @@ export async function GET(request: NextRequest) {
     );
   } catch (error) {
     console.error(
-      "Error en API de ofertas para socios:",
-      error
+      "[PARTNER API] Error consultando catálogo:",
+      error instanceof Error ? error.message : error
     );
 
     return NextResponse.json(
       {
         success: false,
         error: "No se pudo consultar el catálogo de ofertas.",
+        code: "CATALOG_ERROR",
       },
       {
         status: 500,
