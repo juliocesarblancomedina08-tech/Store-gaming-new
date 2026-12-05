@@ -3,7 +3,7 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
-import { supabase } from "../../lib/supabase";
+import { supabase } from "@/lib/supabase";
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
@@ -13,46 +13,41 @@ export default function ForgotPasswordPage() {
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
 
-  async function handleReset(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
 
     setError("");
     setSuccess("");
 
-    const cleanEmail = email.trim().toLowerCase();
-
-    if (!cleanEmail) {
+    if (!email.trim()) {
       setError("Introduce tu correo electrónico.");
-      return;
-    }
-
-    if (!cleanEmail.includes("@")) {
-      setError("Introduce un correo electrónico válido.");
       return;
     }
 
     setLoading(true);
 
-    const { error: resetError } =
-      await supabase.auth.resetPasswordForEmail(cleanEmail, {
-        redirectTo: `${window.location.origin}/reset-password`,
-      });
-
-    if (resetError) {
-      setError(
-        "No se pudo enviar el correo. Inténtalo nuevamente."
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        email.trim(),
+        {
+          redirectTo: `${window.location.origin}/reset-password`,
+        }
       );
+
+      if (error) {
+        setError(error.message);
+        return;
+      }
+
+      setSuccess(
+        "Si el correo está registrado, recibirás un enlace para restablecer tu contraseña."
+      );
+    } catch {
+      setError("Ocurrió un error. Inténtalo nuevamente.");
+    } finally {
       setLoading(false);
-      return;
     }
-
-    setSuccess(
-      "Te enviamos un enlace para actualizar tu contraseña. Revisa tu correo electrónico."
-    );
-
-    setEmail("");
-    setLoading(false);
-  }
+  };
 
   return (
     <main className="auth-page">
@@ -63,32 +58,28 @@ export default function ForgotPasswordPage() {
           type="button"
           className="back-button"
           onClick={() => router.push("/login")}
-          disabled={loading}
         >
-          ← Volver
+          ← VOLVER
         </button>
 
         <div className="auth-logo">
-          🛒🎮
+          🎮
         </div>
 
         <p className="auth-small">
-          RECUPERAR CUENTA
+          STORE GAMING
         </p>
 
         <h1 className="auth-title">
-          OLVIDÉ MI <span>CONTRASEÑA</span>
+          RECUPERAR <span>CONTRASEÑA</span>
         </h1>
 
         <p className="auth-description">
-          Introduce el correo de tu cuenta y te enviaremos
-          un enlace para crear una nueva contraseña.
+          Introduce el correo electrónico de tu cuenta.
+          Te enviaremos un enlace para restablecer tu contraseña.
         </p>
 
-        <form
-          onSubmit={handleReset}
-          className="auth-form"
-        >
+        <form className="auth-form" onSubmit={handleSubmit}>
           <label>
             CORREO ELECTRÓNICO
 
@@ -97,14 +88,11 @@ export default function ForgotPasswordPage() {
 
               <input
                 type="email"
+                placeholder="ejemplo@correo.com"
                 value={email}
-                onChange={(event) =>
-                  setEmail(event.target.value)
-                }
-                placeholder="tucorreo@gmail.com"
+                onChange={(e) => setEmail(e.target.value)}
                 autoComplete="email"
-                inputMode="email"
-                disabled={loading}
+                required
               />
             </div>
           </label>
@@ -128,7 +116,7 @@ export default function ForgotPasswordPage() {
           >
             {loading
               ? "ENVIANDO..."
-              : "ENVIAR ENLACE"}
+              : "ENVIAR ENLACE DE RECUPERACIÓN"}
           </button>
         </form>
 
@@ -139,14 +127,13 @@ export default function ForgotPasswordPage() {
         </div>
 
         <p className="auth-register-text">
-          ¿Recordaste tu contraseña?
+          ¿Ya tienes una cuenta?
         </p>
 
         <button
           type="button"
           className="auth-register-button"
           onClick={() => router.push("/login")}
-          disabled={loading}
         >
           INICIAR SESIÓN
         </button>
