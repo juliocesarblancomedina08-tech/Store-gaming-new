@@ -3,7 +3,7 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
-import { supabase } from "@/lib/supabase";
+import { supabase } from "../../lib/supabase";
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
@@ -62,13 +62,9 @@ export default function ForgotPasswordPage() {
           ← VOLVER
         </button>
 
-        <div className="auth-logo">
-          🎮
-        </div>
+        <div className="auth-logo">🎮</div>
 
-        <p className="auth-small">
-          STORE GAMING
-        </p>
+        <p className="auth-small">STORE GAMING</p>
 
         <h1 className="auth-title">
           RECUPERAR <span>CONTRASEÑA</span>
