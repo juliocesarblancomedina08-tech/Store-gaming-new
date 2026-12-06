@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useEffect, useState, type CSSProperties } from "react";
@@ -43,6 +44,10 @@ export default function AjustesPage() {
 
   const [view, setView] = useState<"menu" | "api">("menu");
   const [loading, setLoading] = useState(false);
+  const [checkingVip, setCheckingVip] = useState(false);
+
+  const [apiAccessMessage, setApiAccessMessage] = useState("");
+
   const [apiKey, setApiKey] = useState("");
   const [hasKey, setHasKey] = useState(false);
   const [active, setActive] = useState(true);
@@ -113,6 +118,64 @@ export default function AjustesPage() {
     return { response, data };
   }
 
+  // Comprueba el VIP únicamente al pulsar el renglón de Clave API.
+  async function openApi() {
+    setCheckingVip(true);
+    setApiAccessMessage("");
+
+    try {
+      const { data: userData, error: userError } =
+        await supabase.auth.getUser();
+
+      if (userError || !userData.user) {
+        router.replace("/login");
+        return;
+      }
+
+      const { data: profile, error: profileError } =
+        await supabase
+          .from("profiles")
+          .select("vip_source,vip_expires_at")
+          .eq("id", userData.user.id)
+          .maybeSingle();
+
+      if (profileError) {
+        setApiAccessMessage(
+          "No se pudo verificar tu membresía VIP. Inténtalo nuevamente."
+        );
+        return;
+      }
+
+      const expiration = profile?.vip_expires_at
+        ? new Date(profile.vip_expires_at).getTime()
+        : 0;
+
+      const vipActive =
+        profile?.vip_source === "purchase" &&
+        Number.isFinite(expiration) &&
+        expiration > Date.now();
+
+      if (!vipActive) {
+        setApiAccessMessage(
+          "🔒 Para utilizar STORE GAMING Partner API necesitas tener una membresía VIP comprada y vigente. Activa o renueva tu VIP para acceder a esta opción."
+        );
+        return;
+      }
+
+      setApiAccessMessage("");
+      setView("api");
+      await loadApi();
+    } catch (err) {
+      setApiAccessMessage(
+        err instanceof Error
+          ? err.message
+          : "No se pudo comprobar tu membresía VIP."
+      );
+    } finally {
+      setCheckingVip(false);
+    }
+  }
+
   async function loadApi() {
     setLoading(true);
     setError("");
@@ -146,11 +209,6 @@ export default function AjustesPage() {
     } finally {
       setLoading(false);
     }
-  }
-
-  async function openApi() {
-    setView("api");
-    await loadApi();
   }
 
   async function createApiKey() {
@@ -375,6 +433,29 @@ export default function AjustesPage() {
       padding: "20px",
       cursor: "pointer",
     },
+    vipBadge: {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "5px",
+      background: "#123d2a",
+      color: "#75f0a9",
+      border: "1px solid #26764c",
+      borderRadius: "7px",
+      padding: "5px 9px",
+      fontSize: "11px",
+      fontWeight: 800,
+      letterSpacing: "0.5px",
+      whiteSpace: "nowrap",
+    },
+    notice: {
+      background: "#30240e",
+      border: "1px solid "#8b6420",
+      color: "#ffdf9a",
+      padding: "14px",
+      borderRadius: "12px",
+      marginTop: "14px",
+      lineHeight: 1.6,
+    },
     primary: {
       background: "#e11d48",
       color: "#fff",
@@ -493,6 +574,7 @@ export default function AjustesPage() {
               type="button"
               style={styles.option}
               onClick={openApi}
+              disabled={checkingVip}
             >
               <span>
                 <strong style={{ display: "block", fontSize: "17px" }}>
@@ -505,11 +587,42 @@ export default function AjustesPage() {
                     marginTop: "7px",
                   }}
                 >
-                  Consulta y administra la clave API de tu cuenta.
+                  {checkingVip
+                    ? "Comprobando membresía..."
+                    : "Consulta y administra la clave API de tu cuenta."}
                 </span>
               </span>
-              <span style={{ fontSize: "22px" }}>›</span>
+
+              <span
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "12px",
+                }}
+              >
+                <span style={styles.vipBadge}>♛ VIP</span>
+                <span style={{ fontSize: "22px" }}>›</span>
+              </span>
             </button>
+
+            {apiAccessMessage && (
+              <div style={styles.notice}>
+                <strong>Acceso exclusivo VIP</strong>
+                <p style={{ margin: "7px 0 0" }}>
+                  {apiAccessMessage}
+                </p>
+                <button
+                  type="button"
+                  style={{
+                    ...styles.primary,
+                    marginTop: "12px",
+                  }}
+                  onClick={() => router.push("/vip")}
+                >
+                  Ver membresía VIP
+                </button>
+              </div>
+            )}
           </>
         ) : (
           <>
