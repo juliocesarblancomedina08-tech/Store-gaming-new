@@ -121,6 +121,45 @@ async function authenticatedUser(request: NextRequest) {
   return { user, error: null, status: 200 };
 }
 
+// Comprobar VIP directamente en el servidor.
+// No se confía en el estado enviado por el navegador.
+async function requireActiveVip(
+  userId: string
+): Promise<NextResponse | null> {
+  const { data: profile, error } = await supabaseAdmin
+    .from("profiles")
+    .select("vip_source, vip_expires_at")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (error) {
+    console.error("Error comprobando VIP para API:", error);
+
+    return errorResponse(
+      "No se pudo comprobar tu membresía VIP. Inténtalo nuevamente.",
+      500
+    );
+  }
+
+  const expiration = profile?.vip_expires_at
+    ? new Date(profile.vip_expires_at).getTime()
+    : 0;
+
+  const vipActive =
+    profile?.vip_source === "purchase" &&
+    Number.isFinite(expiration) &&
+    expiration > Date.now();
+
+  if (!vipActive) {
+    return errorResponse(
+      "Acceso exclusivo para cuentas con membresía VIP comprada y vigente. Renueva tu VIP para administrar tu clave API.",
+      403
+    );
+  }
+
+  return null;
+}
+
 function databaseError(message: string, code?: string) {
   console.error("Error en api_partners:", code, message);
 
@@ -131,7 +170,10 @@ function databaseError(message: string, code?: string) {
     );
   }
 
-  return errorResponse("No se pudo completar la operación en la base de datos.", 500);
+  return errorResponse(
+    "No se pudo completar la operación en la base de datos.",
+    500
+  );
 }
 
 function makeApiKey(): string {
@@ -142,13 +184,19 @@ function hashApiKey(apiKey: string): string {
   return createHash("sha256").update(apiKey).digest("hex");
 }
 
-// Consultar la clave de la cuenta sin crear ni reemplazar ninguna.
+// Consultar la clave únicamente con VIP activo.
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticatedUser(request);
 
     if (!auth.user) {
       return errorResponse(auth.error!, auth.status);
+    }
+
+    const vipError = await requireActiveVip(auth.user.id);
+
+    if (vipError) {
+      return vipError;
     }
 
     const { data: existing, error } = await supabaseAdmin
@@ -224,13 +272,19 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// Crear una clave únicamente si la cuenta todavía no tiene una.
+// Crear una clave únicamente si tiene VIP activo.
 export async function POST(request: NextRequest) {
   try {
     const auth = await authenticatedUser(request);
 
     if (!auth.user) {
       return errorResponse(auth.error!, auth.status);
+    }
+
+    const vipError = await requireActiveVip(auth.user.id);
+
+    if (vipError) {
+      return vipError;
     }
 
     const { data: existing, error: searchError } = await supabaseAdmin
@@ -318,13 +372,19 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// Reemplazar una clave antigua que no se puede recuperar.
+// Reemplazar una clave antigua únicamente con VIP activo.
 export async function PATCH(request: NextRequest) {
   try {
     const auth = await authenticatedUser(request);
 
     if (!auth.user) {
       return errorResponse(auth.error!, auth.status);
+    }
+
+    const vipError = await requireActiveVip(auth.user.id);
+
+    if (vipError) {
+      return vipError;
     }
 
     const { data: existing, error: searchError } = await supabaseAdmin
