@@ -122,8 +122,11 @@ function normalizeProduct(
     published: product.published,
     currency: "USD",
     page: product.route,
+
     ...(product.region ? { region: product.region } : {}),
+
     dynamic: product.dynamic,
+
     requiredFields: product.fields.map((field) => ({
       name: field.key,
       label: field.label,
@@ -131,8 +134,7 @@ function normalizeProduct(
       required: field.required,
     })),
 
-    // Solo se publican ofertas que tengan un precio VIP configurado.
-    // Nunca se utiliza el precio normal como sustituto.
+    // Publicar únicamente ofertas con precio VIP configurado.
     offers: product.offers
       .filter(
         (offer) =>
@@ -157,12 +159,14 @@ export async function GET(request: NextRequest) {
   try {
     const authentication = await authenticatePartner(request);
 
-    if (!authentication.authorized) {
+    // CORREGIDO: comprobar que existe "reason" antes de utilizarlo.
+    if ("reason" in authentication) {
       if (authentication.reason === "VIP_REQUIRED") {
         return NextResponse.json(
           {
             success: false,
-            error: "Necesitas una membresía VIP comprada y vigente para utilizar STORE GAMING Partner API.",
+            error:
+              "Necesitas una membresía VIP comprada y vigente para utilizar STORE GAMING Partner API.",
             code: "VIP_REQUIRED",
           },
           {
