@@ -118,7 +118,7 @@ export default function AjustesPage() {
     return { response, data };
   }
 
-  // Comprueba el VIP únicamente al pulsar el renglón de Clave API.
+  // Comprueba el VIP únicamente al pulsar Clave API.
   async function openApi() {
     setCheckingVip(true);
     setApiAccessMessage("");
@@ -157,7 +157,7 @@ export default function AjustesPage() {
 
       if (!vipActive) {
         setApiAccessMessage(
-          "🔒 Para utilizar STORE GAMING Partner API necesitas tener una membresía VIP comprada y vigente. Activa o renueva tu VIP para acceder a esta opción."
+          "Para utilizar STORE GAMING Partner API necesitas tener una membresía VIP comprada y vigente. Activa o renueva tu VIP para acceder a esta opción."
         );
         return;
       }
@@ -449,7 +449,7 @@ export default function AjustesPage() {
     },
     notice: {
       background: "#30240e",
-      border: "1px solid "#8b6420",
+      border: "1px solid #8b6420",
       color: "#ffdf9a",
       padding: "14px",
       borderRadius: "12px",
@@ -607,20 +607,10 @@ export default function AjustesPage() {
 
             {apiAccessMessage && (
               <div style={styles.notice}>
-                <strong>Acceso exclusivo VIP</strong>
+                <strong>ACCESO EXCLUSIVO VIP</strong>
                 <p style={{ margin: "7px 0 0" }}>
                   {apiAccessMessage}
                 </p>
-                <button
-                  type="button"
-                  style={{
-                    ...styles.primary,
-                    marginTop: "12px",
-                  }}
-                  onClick={() => router.push("/vip")}
-                >
-                  Ver membresía VIP
-                </button>
               </div>
             )}
           </>
