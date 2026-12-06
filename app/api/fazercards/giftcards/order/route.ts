@@ -1,3 +1,4 @@
+
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -6,12 +7,6 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 type JsonObject = Record<string, unknown>;
-
-type Profile = {
-  id: string;
-  email: string | null;
-  balance: number | string | null;
-};
 
 const FAZER_API_BASE = (
   process.env.FAZERCARDS_API_URL ||
@@ -31,7 +26,12 @@ function json(
   body: Record<string, unknown>,
   status = 200,
 ) {
-  return NextResponse.json(body, { status });
+  return NextResponse.json(body, {
+    status,
+    headers: {
+      "Cache-Control": "no-store, private",
+    },
+  });
 }
 
 function isObject(value: unknown): value is JsonObject {
@@ -128,14 +128,14 @@ function getProviderStatus(payload: unknown): string {
 }
 
 function getProviderOrderId(payload: unknown): string {
-  const value = findNestedValue(payload, [
-    "supplier_order_id",
-    "order_id",
-    "orderId",
-    "id",
-  ]);
-
-  return getText(value);
+  return getText(
+    findNestedValue(payload, [
+      "supplier_order_id",
+      "order_id",
+      "orderId",
+      "id",
+    ]),
+  );
 }
 
 function getProviderCodes(payload: unknown): unknown {
@@ -235,17 +235,65 @@ function getMetadataUsername(
 async function readResponse(
   response: Response,
 ): Promise<unknown> {
-  const text = await response.text();
+  const responseText = await response.text();
 
-  if (!text) {
+  if (!responseText) {
     return {};
   }
 
   try {
-    return JSON.parse(text) as unknown;
+    return JSON.parse(responseText) as unknown;
   } catch {
-    return { raw: text };
+    return { raw: responseText };
   }
+}
+
+function getRpcErrorMessage(error: unknown): string {
+  if (!isObject(error)) {
+    return "";
+  }
+
+  return [
+    getText(error.message),
+    getText(error.details),
+    getText(error.hint),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function getDuplicateResponse(
+  orderId: string,
+  orderStatus: string,
+) {
+  const status = orderStatus.toUpperCase();
+
+  return json(
+    {
+      success: status === "COMPLETED",
+      duplicate_request: true,
+      orderId,
+      status,
+      pending: [
+        "PENDING",
+        "PROCESSING",
+        "SUPPLIER_PENDING",
+      ].includes(status),
+      message:
+        status === "COMPLETED"
+          ? "Esta compra ya fue completada. No se creó otra orden."
+          : status === "REFUNDED"
+            ? "Esta compra ya fue reembolsada. No se realizó otro cobro."
+            : status === "FAILED"
+              ? "Esta compra ya fue procesada y marcada como fallida."
+              : "Esta solicitud ya existe. No se envió otra compra al proveedor.",
+    },
+    status === "PENDING" ||
+      status === "PROCESSING" ||
+      status === "SUPPLIER_PENDING"
+      ? 202
+      : 200,
+  );
 }
 
 export async function POST(request: NextRequest) {
@@ -256,10 +304,6 @@ export async function POST(request: NextRequest) {
       !SUPABASE_URL ||
       !SUPABASE_SERVICE_ROLE_KEY
     ) {
-      console.error(
-        "[STORE GAMING] Faltan variables de Supabase.",
-      );
-
       return json(
         {
           success: false,
@@ -356,6 +400,7 @@ export async function POST(request: NextRequest) {
 
     const quantityValue = getNumber(body.quantity);
     const quantity = quantityValue ?? 1;
+
     const idempotencyKey = getText(
       body.idempotency_key,
     );
@@ -392,29 +437,31 @@ export async function POST(request: NextRequest) {
       return json(
         {
           success: false,
-          error: "La clave de compra no es válida. Inténtalo nuevamente.",
+          error: "La clave de compra no es válida.",
         },
         400,
       );
     }
 
     /*
-     * IMPORTANTE:
-     * profiles no tiene una columna username.
-     * Solo consultamos columnas que existen.
+     * Consultamos el perfil únicamente para obtener el correo.
+     * NO utilizamos este resultado para autorizar el gasto.
+     *
+     * La comprobación real del saldo se realiza dentro de la
+     * RPC, bloqueando la fila del perfil con FOR UPDATE.
      */
     const {
       data: profileData,
       error: profileError,
     } = await supabaseAdmin
       .from("profiles")
-      .select("id, email, balance")
+      .select("id, email")
       .eq("id", user.id)
       .maybeSingle();
 
     if (profileError) {
       console.error(
-        "[STORE GAMING] Error leyendo perfil:",
+        "[STORE GAMING] Error consultando perfil:",
         profileError,
       );
 
@@ -427,26 +474,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    /*
-     * Se declara el tipo explícitamente para evitar que
-     * TypeScript infiera profile como never.
-     */
-    const profile: Profile | null = profileData
-      ? {
-          id: getText(
-            (profileData as Record<string, unknown>).id,
-          ),
-          email:
-            getText(
-              (profileData as Record<string, unknown>).email,
-            ) || null,
-          balance:
-            (profileData as Record<string, unknown>)
-              .balance as number | string | null,
-        }
-      : null;
-
-    if (!profile) {
+    if (!profileData) {
       return json(
         {
           success: false,
@@ -457,7 +485,7 @@ export async function POST(request: NextRequest) {
     }
 
     const email =
-      getText(profile.email) ||
+      getText(profileData.email) ||
       getText(user.email);
 
     const username = getMetadataUsername(user);
@@ -473,7 +501,8 @@ export async function POST(request: NextRequest) {
     }
 
     /*
-     * Consultar catálogo del proveedor.
+     * Consultar el catálogo actualizado de FazerCards.
+     * Nunca confiar en precios enviados por el cliente.
      */
     const catalogUrl =
       `${FAZER_API_BASE}/giftcards/cards` +
@@ -493,7 +522,7 @@ export async function POST(request: NextRequest) {
       });
     } catch (error) {
       console.error(
-        "[STORE GAMING] Error conectando con el catálogo:",
+        "[STORE GAMING] Error conectando con catálogo:",
         error,
       );
 
@@ -520,7 +549,6 @@ export async function POST(request: NextRequest) {
         {
           success: false,
           error: "FazerCards no permitió consultar las tarjetas.",
-          provider_status: catalogResponse.status,
         },
         502,
       );
@@ -536,7 +564,7 @@ export async function POST(request: NextRequest) {
       return json(
         {
           success: false,
-          error: "La tarjeta seleccionada no está disponible en el catálogo.",
+          error: "La tarjeta seleccionada no está disponible.",
         },
         400,
       );
@@ -564,14 +592,16 @@ export async function POST(request: NextRequest) {
     }
 
     const offerName = getOfferName(selectedOffer);
+
     const retailUnitPrice =
       Math.round(
         (supplierUnitPrice + MARKUP_PER_CARD) * 100,
       ) / 100;
 
     const retailTotal =
-      Math.round(retailUnitPrice * quantity * 100) /
-      100;
+      Math.round(
+        retailUnitPrice * quantity * 100,
+      ) / 100;
 
     const supplierTotal =
       Math.round(
@@ -579,8 +609,15 @@ export async function POST(request: NextRequest) {
       ) / 100;
 
     /*
-     * Reservar saldo y crear la orden de forma atómica.
-     * La RPC debe devolver order_id y created.
+     * OPERACIÓN ATÓMICA:
+     *
+     * 1. Bloquea el perfil.
+     * 2. Comprueba saldo suficiente.
+     * 3. Descuenta el total.
+     * 4. Crea la orden.
+     *
+     * Si el saldo no alcanza, PostgreSQL rechaza toda
+     * la transacción y no se contacta con FazerCards.
      */
     const {
       data: reserveData,
@@ -602,15 +639,75 @@ export async function POST(request: NextRequest) {
     );
 
     if (reserveError) {
+      const rpcMessage =
+        getRpcErrorMessage(reserveError);
+
       console.error(
-        "[STORE GAMING] Error reservando saldo:",
-        reserveError,
+        "[STORE GAMING] Error en reserva de saldo:",
+        rpcMessage,
       );
+
+      if (rpcMessage.includes("INSUFFICIENT_BALANCE")) {
+        return json(
+          {
+            success: false,
+            code: "INSUFFICIENT_BALANCE",
+            error: "No tienes saldo suficiente para realizar esta compra.",
+            required_balance: retailTotal,
+            currency: "USD",
+          },
+          402,
+        );
+      }
+
+      if (rpcMessage.includes("PROFILE_NOT_FOUND")) {
+        return json(
+          {
+            success: false,
+            code: "PROFILE_NOT_FOUND",
+            error: "No existe un perfil para esta cuenta.",
+          },
+          404,
+        );
+      }
+
+      if (rpcMessage.includes("IDEMPOTENCY_KEY_CONFLICT")) {
+        return json(
+          {
+            success: false,
+            code: "IDEMPOTENCY_KEY_CONFLICT",
+            error: "La clave de compra pertenece a otra solicitud.",
+          },
+          409,
+        );
+      }
+
+      if (rpcMessage.includes("INVALID_ORDER_DATA")) {
+        return json(
+          {
+            success: false,
+            code: "INVALID_ORDER_DATA",
+            error: "Los datos de la compra no son válidos.",
+          },
+          400,
+        );
+      }
+
+      if (rpcMessage.includes("QUANTITY_LIMIT_EXCEEDED")) {
+        return json(
+          {
+            success: false,
+            code: "QUANTITY_LIMIT_EXCEEDED",
+            error: "Se superó el límite de tarjetas por compra.",
+          },
+          400,
+        );
+      }
 
       return json(
         {
           success: false,
-          error: "No se pudo crear la orden ni reservar el saldo.",
+          error: "No se pudo reservar el saldo ni crear la orden.",
         },
         500,
       );
@@ -622,7 +719,7 @@ export async function POST(request: NextRequest) {
 
     if (!isObject(reserveRow)) {
       console.error(
-        "[STORE GAMING] Respuesta inesperada de la RPC:",
+        "[STORE GAMING] Respuesta inesperada de RPC:",
         reserveData,
       );
 
@@ -641,6 +738,11 @@ export async function POST(request: NextRequest) {
         reserveRow.id,
     );
 
+    const orderStatus = getText(
+      reserveRow.order_status ??
+        reserveRow.status,
+    );
+
     const createdValue =
       reserveRow.created ?? reserveRow.is_new;
 
@@ -651,7 +753,7 @@ export async function POST(request: NextRequest) {
 
     if (!internalOrderId) {
       console.error(
-        "[STORE GAMING] La RPC no devolvió el ID de la orden:",
+        "[STORE GAMING] RPC sin ID de orden:",
         reserveData,
       );
 
@@ -665,23 +767,20 @@ export async function POST(request: NextRequest) {
     }
 
     /*
-     * No volver a enviar al proveedor una compra existente.
-     * Esto evita duplicar tarjetas por reintentos del cliente.
+     * Una orden existente nunca se vuelve a enviar al proveedor.
+     * La RPC también comprueba que la clave pertenezca al usuario.
      */
     if (!isNewOrder) {
-      return json({
-        success: true,
-        duplicate_request: true,
-        orderId: internalOrderId,
-        message:
-          "Esta solicitud ya había sido procesada. No se creó otra compra.",
-      });
+      return getDuplicateResponse(
+        internalOrderId,
+        orderStatus || "PENDING",
+      );
     }
 
     reservedOrderId = internalOrderId;
 
     /*
-     * Enviar la compra a FazerCards.
+     * SOLO después de reservar el saldo se envía la compra.
      */
     let supplierResponse: Response;
 
@@ -706,12 +805,11 @@ export async function POST(request: NextRequest) {
       );
     } catch (error) {
       /*
-       * Un timeout no demuestra que el proveedor no recibió
-       * la orden. Se deja pendiente para reconciliación.
-       * No reintentar automáticamente aquí.
+       * Un timeout no demuestra que FazerCards no haya recibido
+       * la solicitud. Nunca reembolsar automáticamente en este caso.
        */
       console.error(
-        "[STORE GAMING] Resultado incierto al enviar a FazerCards:",
+        "[STORE GAMING] Resultado incierto del proveedor:",
         error,
       );
 
@@ -726,11 +824,12 @@ export async function POST(request: NextRequest) {
             },
             updated_at: new Date().toISOString(),
           })
-          .eq("id", internalOrderId);
+          .eq("id", internalOrderId)
+          .eq("user_id", user.id);
 
       if (updateError) {
         console.error(
-          "[STORE GAMING] No se pudo guardar el estado pendiente:",
+          "[STORE GAMING] Error guardando pendiente:",
           updateError,
         );
       }
@@ -758,9 +857,7 @@ export async function POST(request: NextRequest) {
       getProviderStatus(supplierPayload);
 
     /*
-     * Si el proveedor rechazó explícitamente la solicitud,
-     * guardar la respuesta y solicitar el reembolso mediante
-     * la RPC idempotente.
+     * Rechazo HTTP del proveedor.
      */
     if (!supplierResponse.ok) {
       const ambiguous =
@@ -777,25 +874,27 @@ export async function POST(request: NextRequest) {
             supplier_response: isObject(supplierPayload)
               ? supplierPayload
               : { response: supplierPayload },
-            status: ambiguous ? "SUPPLIER_PENDING" : "FAILED",
+            status: ambiguous
+              ? "SUPPLIER_PENDING"
+              : "FAILED",
             ...(!ambiguous
               ? { failed_at: new Date().toISOString() }
               : {}),
             updated_at: new Date().toISOString(),
           })
-          .eq("id", internalOrderId);
+          .eq("id", internalOrderId)
+          .eq("user_id", user.id);
 
       if (updateError) {
         console.error(
-          "[STORE GAMING] Error guardando rechazo del proveedor:",
+          "[STORE GAMING] Error guardando respuesta:",
           updateError,
         );
 
         return json(
           {
             success: false,
-            error:
-              "No se pudo guardar la respuesta del proveedor. La orden requiere revisión.",
+            error: "La orden requiere revisión.",
             orderId: internalOrderId,
           },
           500,
@@ -827,7 +926,7 @@ export async function POST(request: NextRequest) {
 
       if (refundError) {
         console.error(
-          "[STORE GAMING] Error reembolsando la orden:",
+          "[STORE GAMING] Error reembolsando:",
           refundError,
         );
 
@@ -845,9 +944,9 @@ export async function POST(request: NextRequest) {
       return json(
         {
           success: false,
-          error: "FazerCards rechazó la compra.",
+          code: "SUPPLIER_REJECTED",
+          error: "FazerCards rechazó la compra. El saldo fue devuelto.",
           orderId: internalOrderId,
-          supplier_status: supplierResponse.status,
           status: "REFUNDED",
         },
         400,
@@ -855,7 +954,7 @@ export async function POST(request: NextRequest) {
     }
 
     /*
-     * Guardar siempre la respuesta del proveedor.
+     * Analizar respuesta de FazerCards.
      */
     const normalizedStatus =
       supplierStatus || "PENDING";
@@ -882,11 +981,14 @@ export async function POST(request: NextRequest) {
 
     const hasCodes =
       (Array.isArray(codes) && codes.length > 0) ||
-      (typeof codes === "string" && codes.trim().length > 0);
+      (
+        typeof codes === "string" &&
+        codes.trim().length > 0
+      );
 
     /*
-     * No marcar COMPLETED solo porque HTTP fue 200.
-     * Se requiere un estado final de éxito y códigos recibidos.
+     * HTTP 200 no significa necesariamente que la tarjeta
+     * haya sido entregada.
      */
     const isCompleted =
       completedStatuses.includes(normalizedStatus) &&
@@ -917,7 +1019,9 @@ export async function POST(request: NextRequest) {
           }
         : {}),
       ...(isFailed
-        ? { failed_at: new Date().toISOString() }
+        ? {
+            failed_at: new Date().toISOString(),
+          }
         : {}),
     };
 
@@ -925,11 +1029,12 @@ export async function POST(request: NextRequest) {
       await supabaseAdmin
         .from("gift_card_orders")
         .update(updatePayload)
-        .eq("id", internalOrderId);
+        .eq("id", internalOrderId)
+        .eq("user_id", user.id);
 
     if (saveError) {
       console.error(
-        "[STORE GAMING] Error guardando la orden del proveedor:",
+        "[STORE GAMING] Error guardando orden:",
         saveError,
       );
 
@@ -945,6 +1050,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    /*
+     * Si el proveedor confirmó el fallo, devolver el saldo.
+     */
     if (isFailed) {
       const { error: refundError } =
         await supabaseAdmin.rpc(
@@ -964,7 +1072,7 @@ export async function POST(request: NextRequest) {
           {
             success: false,
             error:
-              "La orden falló en el proveedor, pero el reembolso necesita revisión.",
+              "La compra falló, pero el reembolso necesita revisión.",
             orderId: internalOrderId,
           },
           500,
@@ -1012,11 +1120,15 @@ export async function POST(request: NextRequest) {
     );
 
     /*
-     * Si ya existe una orden reservada, no hacer otro POST
-     * al proveedor ni reembolsar automáticamente un resultado
-     * que podría ser incierto.
+     * Si ya se reservó el saldo, conservar la orden para revisión.
+     * No repetir la llamada al proveedor ni devolver dinero
+     * cuando el resultado de la compra sea incierto.
      */
-    if (reservedOrderId && SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
+    if (
+      reservedOrderId &&
+      SUPABASE_URL &&
+      SUPABASE_SERVICE_ROLE_KEY
+    ) {
       try {
         const supabaseAdmin = createClient(
           SUPABASE_URL,
@@ -1035,10 +1147,11 @@ export async function POST(request: NextRequest) {
             status: "SUPPLIER_PENDING",
             updated_at: new Date().toISOString(),
           })
-          .eq("id", reservedOrderId);
+          .eq("id", reservedOrderId)
+          .in("status", ["PENDING", "PROCESSING"]);
       } catch (saveError) {
         console.error(
-          "[STORE GAMING] Error guardando estado de revisión:",
+          "[STORE GAMING] Error guardando estado pendiente:",
           saveError,
         );
       }
